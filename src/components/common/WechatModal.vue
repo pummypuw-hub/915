@@ -100,6 +100,7 @@ const modalStore = useModalStore()
 const dialogVisible = ref(false)
 
 const pageVisitedMap = ref(new Map())
+const remindLaterMap = ref(new Map())
 let timer = null
 let previousRoutePath = ref('')
 
@@ -116,6 +117,12 @@ watch(dialogVisible, (newVal) => {
   }
 })
 
+const showModalWithRecord = () => {
+  const currentPath = route.path
+  modalStore.showWechatModal()
+  pageVisitedMap.value.set(currentPath, Date.now())
+}
+
 const initPageTrigger = () => {
   const currentPath = route.path
   
@@ -125,6 +132,26 @@ const initPageTrigger = () => {
   }
   
   window.scrollTo(0, 0)
+  
+  const remindLaterTime = remindLaterMap.value.get(currentPath) || 0
+  if (remindLaterTime > 0) {
+    const now = Date.now()
+    const elapsed = now - remindLaterTime
+    const remaining = modalStore.wechatModalInterval - elapsed
+    
+    if (remaining > 0) {
+      modalStore.setScrollTriggered(false)
+      timer = setTimeout(() => {
+        if (!modalStore.scrollTriggered) {
+          showModalWithRecord()
+          remindLaterMap.value.delete(currentPath)
+        }
+      }, remaining)
+      return
+    } else {
+      remindLaterMap.value.delete(currentPath)
+    }
+  }
   
   const now = Date.now()
   const lastShownTime = pageVisitedMap.value.get(currentPath) || 0
@@ -137,8 +164,7 @@ const initPageTrigger = () => {
   
   timer = setTimeout(() => {
     if (!modalStore.scrollTriggered) {
-      modalStore.showWechatModal()
-      pageVisitedMap.value.set(currentPath, Date.now())
+      showModalWithRecord()
     }
   }, modalStore.wechatModalDelay)
 }
@@ -154,8 +180,7 @@ const handleScroll = () => {
   
   if (scrollY > modalStore.scrollThreshold || scrollPercentage > 30) {
     modalStore.setScrollTriggered(true)
-    modalStore.showWechatModal()
-    pageVisitedMap.value.set(route.path, Date.now())
+    showModalWithRecord()
   }
 }
 
@@ -184,9 +209,24 @@ const handleConfirm = () => {
 }
 
 const handleRemindLater = () => {
+  const currentPath = route.path
   ElMessage.info('已为您设置稍后提醒，60秒后将再次展示')
   dialogVisible.value = false
   modalStore.hideWechatModal()
+  
+  remindLaterMap.value.set(currentPath, Date.now())
+  modalStore.setScrollTriggered(false)
+  
+  if (timer) {
+    clearTimeout(timer)
+  }
+  
+  timer = setTimeout(() => {
+    if (!modalStore.scrollTriggered) {
+      showModalWithRecord()
+      remindLaterMap.value.delete(currentPath)
+    }
+  }, modalStore.wechatModalInterval)
 }
 
 onMounted(() => {
