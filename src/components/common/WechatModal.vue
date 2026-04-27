@@ -91,11 +91,17 @@
 
 <script setup>
 import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useModalStore } from '../../stores/modalStore'
 
+const route = useRoute()
 const modalStore = useModalStore()
 const dialogVisible = ref(false)
+
+const pageVisitedMap = ref(new Map())
+let timer = null
+let previousRoutePath = ref('')
 
 watch(
   () => modalStore.wechatModalVisible,
@@ -109,6 +115,59 @@ watch(dialogVisible, (newVal) => {
     modalStore.hideWechatModal()
   }
 })
+
+const initPageTrigger = () => {
+  const currentPath = route.path
+  
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
+  }
+  
+  window.scrollTo(0, 0)
+  
+  const now = Date.now()
+  const lastShownTime = pageVisitedMap.value.get(currentPath) || 0
+  
+  if (now - lastShownTime < modalStore.wechatModalInterval) {
+    return
+  }
+  
+  modalStore.setScrollTriggered(false)
+  
+  timer = setTimeout(() => {
+    if (!modalStore.scrollTriggered) {
+      modalStore.showWechatModal()
+      pageVisitedMap.value.set(currentPath, Date.now())
+    }
+  }, modalStore.wechatModalDelay)
+}
+
+const handleScroll = () => {
+  if (modalStore.scrollTriggered) return
+  
+  const scrollY = window.scrollY
+  const windowHeight = window.innerHeight
+  const documentHeight = document.documentElement.scrollHeight
+  
+  const scrollPercentage = (scrollY / (documentHeight - windowHeight)) * 100
+  
+  if (scrollY > modalStore.scrollThreshold || scrollPercentage > 30) {
+    modalStore.setScrollTriggered(true)
+    modalStore.showWechatModal()
+    pageVisitedMap.value.set(route.path, Date.now())
+  }
+}
+
+watch(
+  () => route.path,
+  (newPath, oldPath) => {
+    if (newPath !== oldPath) {
+      previousRoutePath.value = oldPath
+      initPageTrigger()
+    }
+  }
+)
 
 const copyWechatId = () => {
   navigator.clipboard.writeText('studyabroad888').then(() => {
@@ -130,30 +189,8 @@ const handleRemindLater = () => {
   modalStore.hideWechatModal()
 }
 
-const handleScroll = () => {
-  if (modalStore.scrollTriggered) return
-  
-  const scrollY = window.scrollY
-  const windowHeight = window.innerHeight
-  const documentHeight = document.documentElement.scrollHeight
-  
-  const scrollPercentage = (scrollY / (documentHeight - windowHeight)) * 100
-  
-  if (scrollY > modalStore.scrollThreshold || scrollPercentage > 30) {
-    modalStore.setScrollTriggered(true)
-    modalStore.showWechatModal()
-  }
-}
-
-let timer = null
-
 onMounted(() => {
-  timer = setTimeout(() => {
-    if (!modalStore.scrollTriggered) {
-      modalStore.showWechatModal()
-    }
-  }, modalStore.wechatModalDelay)
-  
+  initPageTrigger()
   window.addEventListener('scroll', handleScroll)
 })
 
